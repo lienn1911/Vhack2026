@@ -1,0 +1,54 @@
+.brand-header {
+  background: white;
+  padding: 15px 0;  
+  border-bottom: 1px solid #edf2f7;
+  width: 100%;
+}
+
+.header-inner {
+  max-width: 1000px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0; 
+}
+
+.nexus-text-logo {
+  font-size: 24px;
+  font-weight: 800;
+  color: #1a202c;  
+  margin: 0;
+  letter-spacing: -0.5px;
+}
+
+.nexus-text-logo span {
+  color: #e63946; 
+  font-weight: 900;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header-username {
+  font-size: 13px;
+  font-weight: 600;
+  color: #4a5568;
+}
+
+.user-avatar {
+  width: 36px;
+  height: 36px;
+  background: #f1f5f9;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+}

@@ -1,0 +1,8 @@
+amount
+insufficient_balance
+balance_exact
+zero_balance_transfer
+large_zero_balance
+balance_drain_ratio
+dest_balance_unchanged
+risk_score

@@ -1,0 +1,6 @@
+{
+  "thresholds": {
+    "BLOCK": 80,
+    "FLAG": 20
+  }
+}

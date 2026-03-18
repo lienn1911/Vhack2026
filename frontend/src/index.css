@@ -1,0 +1,49 @@
+:root {
+  --primary-color: #2b64f3;
+  --primary-dark: #2348b5;
+  --bg-color: #f6f8fb;
+  --text-dark: #1f1f1f;
+  --text-light: #666;
+  --success: #19aa4b;
+  --warning: #f1c232;
+  --danger: #d43f3a;
+  --radius: 12px;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--bg-color);
+  color: var(--text-dark);
+  font-family: "Poppins", sans-serif;
+  font-size: 16px;
+  min-height: 100vh;
+}
+
+.container {
+  animation: fade-in 0.5s ease both;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+button {
+  font-family: "Poppins", sans-serif;
+  font-weight: 600;
+}
+
+h1, h2, h3 {
+  font-family: "Poppins", sans-serif;
+}
