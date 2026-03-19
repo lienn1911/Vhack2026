@@ -1,0 +1,6 @@
+log_amount
+ip_risk_smooth
+location_risk_smooth
+hour
+is_weekend
+is_night

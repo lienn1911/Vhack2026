@@ -1,0 +1,6 @@
+financial_loss_ngn
+ip_risk_smooth
+location_risk_smooth
+ip_usage_freq
+hour
+is_weekend

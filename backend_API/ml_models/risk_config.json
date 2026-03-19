@@ -1,6 +1,70 @@
 {
   "thresholds": {
-    "BLOCK": 80,
-    "FLAG": 20
-  }
+    "BLOCK": 70,
+    "FLAG": 35,
+    "APPROVE": 0
+  },
+  "fusion": {
+    "base_rule_weight": 0.4,
+    "base_ml_weight": 0.6,
+    "confident_legit": {
+      "rule": 0.55,
+      "ml": 0.45,
+      "ml_proba_below": 0.25
+    },
+    "confident_fraud": {
+      "rule": 0.3,
+      "ml": 0.7,
+      "ml_proba_above": 0.75
+    }
+  },
+  "hard_block_rules": {
+    "device_and_ip_both_high": {
+      "device_thresh": 0.7,
+      "ip_thresh": 0.7,
+      "floor": 87
+    },
+    "impossible_travel_km": {
+      "dist_km": 5000,
+      "floor": 87
+    },
+    "device_very_high_alone": {
+      "device_thresh": 0.8,
+      "floor": 74
+    },
+    "ip_very_high_alone": {
+      "ip_thresh": 0.8,
+      "floor": 70
+    }
+  },
+  "feature_weights": {
+    "location": 0.12,
+    "network": 0.22,
+    "amount": 0.18,
+    "behavior": 0.18,
+    "device": 0.3
+  },
+  "optimal_threshold": 0.5,
+  "global_prior": 0.448,
+  "features": [
+    "log_amount",
+    "ip_risk_smooth",
+    "location_risk_smooth",
+    "hour",
+    "is_weekend",
+    "is_night"
+  ],
+  "features_no_device": [
+    "log_amount",
+    "ip_risk_smooth",
+    "location_risk_smooth",
+    "hour",
+    "is_weekend",
+    "is_night"
+  ],
+  "oof_auc_primary": 0.9611,
+  "oof_f1_primary": 0.864,
+  "oof_auc_fallback": 0.9611,
+  "oof_f1_fallback": 0.864,
+  "test_auc_primary": 0.9613
 }

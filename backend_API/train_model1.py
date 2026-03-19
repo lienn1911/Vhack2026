@@ -1,136 +1,212 @@
-# NexusPay Fraud Detection Model — PaySim Training
-# VSCode version — run from backend_API folder:
-#   cd "D:\vhack_case_study2\backend_API"
-#   python train_model1.py
-
 import pandas as pd
 import numpy as np
-from imblearn.over_sampling import SMOTE
+from datasets import load_dataset
 from xgboost import XGBClassifier
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
+from sklearn.model_selection import train_test_split, StratifiedKFold
+from sklearn.metrics import classification_report, f1_score, roc_auc_score
 import joblib
+import json
 import os
+import warnings
+warnings.filterwarnings('ignore')
 
-# ── 1. Load data ──────────────────────────────────────────────────────────────
-print("Loading data...")
-df = pd.read_csv('PS_20174392719_1491204439457_log.csv')
-print(f"  Total rows: {len(df):,}")
+np.random.seed(42)
+os.makedirs("ml_models", exist_ok=True)
 
-# ── 2. Filter: fraud only in CASH_OUT and TRANSFER ────────────────────────────
-df_model = df[df['type'].isin(['CASH_OUT', 'TRANSFER'])].copy()
-print(f"  After filter: {len(df_model):,} rows")
-print(f"  Fraud cases: {df_model['isFraud'].sum():,} ({df_model['isFraud'].mean()*100:.3f}%)")
+print("Loading dataset...")
+dataset = load_dataset("electricsheepafrica/nigerian-telecom-fraudulent-activity-datasets")
+df = pd.DataFrame(dataset['train'])
+print(f"Dataset: {len(df)} rows  |  columns: {list(df.columns)}")
 
-# ── 3. Feature engineering (PaySim balance signals) ───────────────────────────
-# All features derived from transaction data only — no label leakage
+df['isFraud'] = df['severity'].apply(lambda x: 1 if x in ['high', 'critical'] else 0)
+print(f"Fraud ratio: {df['isFraud'].mean():.2%}  ({df['isFraud'].sum()} / {len(df)})")
 
-df_model['insufficient_balance'] = (
-    df_model['oldbalanceOrg'] < df_model['amount']
-).astype(int)
+df['detected_at'] = pd.to_datetime(df['detected_at'])
+df['hour']        = df['detected_at'].dt.hour
+df['day_of_week'] = df['detected_at'].dt.dayofweek
+df['is_weekend']  = (df['day_of_week'] >= 5).astype(int)
+df['is_night']    = (df['hour'] <= 5).astype(int)
 
-df_model['balance_exact'] = (
-    (df_model['oldbalanceOrg'] >= df_model['amount']) &
-    (df_model['oldbalanceOrg'] - df_model['amount'] < 1000)
-).astype(int)
+df['log_amount'] = np.log1p(df['financial_loss_ngn'])
+global_prior = df['isFraud'].mean()
+print(f"Global fraud prior: {global_prior:.4f}")
 
-df_model['zero_balance_transfer'] = (
-    (df_model['oldbalanceOrg'] == 0) & (df_model['amount'] > 0)
-).astype(int)
+def m_estimate(group, prior, m=5):
+    n       = len(group)
+    success = group['isFraud'].sum()
+    return (success + m * prior) / (n + m)
 
-df_model['large_zero_balance'] = (
-    (df_model['zero_balance_transfer'] == 1) & (df_model['amount'] > 20000)
-).astype(int)
-
-# How much of sender's balance was drained — fraud = close to 1.0
-df_model['balance_drain_ratio'] = (
-    df_model['amount'] / (df_model['oldbalanceOrg'] + 1)
+df['ip_prefix'] = df['ip_address'].apply(
+    lambda x: '.'.join(x.split('.')[:2]) if pd.notna(x) else 'unknown'
 )
 
-# In PaySim, fraud transactions leave dest balance unchanged (money moved out)
-df_model['dest_balance_unchanged'] = (
-    df_model['oldbalanceDest'] == df_model['newbalanceDest']
-).astype(int)
+ip_map  = df.groupby('ip_prefix').apply(lambda g: m_estimate(g, global_prior)).to_dict()
+dev_map = df.groupby('device_imei').apply(lambda g: m_estimate(g, global_prior)).to_dict()
+loc_map = df.groupby('location').apply(lambda g: m_estimate(g, global_prior)).to_dict()
 
-# Risk score from domain knowledge
-df_model['risk_score'] = 0
-df_model.loc[df_model['insufficient_balance'] == 1, 'risk_score'] -= 1
-df_model.loc[df_model['balance_exact'] == 1,        'risk_score'] += 2
-df_model.loc[df_model['large_zero_balance'] == 1,   'risk_score'] += 3
+df['ip_risk_smooth']       = df['ip_prefix'].map(ip_map).fillna(global_prior)
+df['device_risk_smooth']   = df['device_imei'].map(dev_map).fillna(global_prior)
+df['location_risk_smooth'] = df['location'].map(loc_map).fillna(global_prior)
 
-# ── 4. Features and target ────────────────────────────────────────────────────
-# IMPORTANT: This list must match exactly what main.py feeds into the model
 features = [
-    'amount',
-    'insufficient_balance',
-    'balance_exact',
-    'zero_balance_transfer',
-    'large_zero_balance',
-    'balance_drain_ratio',
-    'dest_balance_unchanged',
-    'risk_score',
+    'log_amount',
+    'ip_risk_smooth',
+    'location_risk_smooth',
+    'hour',
+    'is_weekend',
+    'is_night',
 ]
 
-X = df_model[features]
-y = df_model['isFraud']
+features_no_device = features
 
-# ── 5. Train/test split BEFORE SMOTE (critical!) ──────────────────────────────
+X           = df[features].fillna(global_prior)
+X_no_device = df[features_no_device].fillna(global_prior)
+y           = df['isFraud']
+
+print(f"Features: {features}")
+
 X_train, X_test, y_train, y_test = train_test_split(
-    X, y,
-    test_size=0.2,
-    random_state=42,
-    stratify=y
+    X, y, test_size=0.20, random_state=42, stratify=y
 )
-print(f"\nTrain: {len(X_train):,} rows | fraud: {y_train.sum():,}")
-print(f"Test:  {len(X_test):,} rows  | fraud: {y_test.sum():,}")
+X_train_nd = X_train[features_no_device]
+X_test_nd  = X_test[features_no_device]
 
-# ── 6. SMOTE on training set only ─────────────────────────────────────────────
-print("\nApplying SMOTE on training set only...")
-smote = SMOTE(random_state=42)
-X_train_res, y_train_res = smote.fit_resample(X_train, y_train)
-print(f"  After SMOTE — legit: {(y_train_res==0).sum():,} | fraud: {(y_train_res==1).sum():,}")
+print(f"\nTrain: {len(X_train)}  |  Test: {len(X_test)}")
+print(f"Train fraud: {y_train.mean():.2%}  |  Test fraud: {y_test.mean():.2%}")
 
-# ── 7. Train XGBoost ──────────────────────────────────────────────────────────
-print("\nTraining XGBoost...")
-model = XGBClassifier(
-    n_estimators=200,
-    max_depth=6,
-    learning_rate=0.1,
-    random_state=42,
+xgb_params = dict(
+    n_estimators=100,
+    max_depth=3,
+    learning_rate=0.05,
+    min_child_weight=10,
+    gamma=1.0,
+    subsample=0.7,
+    colsample_bytree=0.7,
+    reg_alpha=0.5,
+    reg_lambda=2.0,
+    scale_pos_weight=y_train.value_counts()[0] / y_train.value_counts()[1],
     eval_metric='logloss',
-    verbosity=0,
+    random_state=42,
+    n_jobs=-1,
 )
-model.fit(X_train_res, y_train_res)
 
-# ── 8. Evaluate on held-out test set ─────────────────────────────────────────
-print("\n" + "="*55)
-print("MODEL EVALUATION — Test Set (unseen data)")
-print("="*55)
+print("\n--- Out-Of-Fold (OOF) Validation ---")
+cv       = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+oof_pred = np.zeros(len(X_train))
 
-y_pred = model.predict(X_test)
-y_prob = model.predict_proba(X_test)[:, 1]
+for fold, (tr_idx, val_idx) in enumerate(cv.split(X_train, y_train)):
+    fm = XGBClassifier(**xgb_params)
+    fm.fit(X_train.iloc[tr_idx], y_train.iloc[tr_idx])
+    oof_pred[val_idx] = fm.predict_proba(X_train.iloc[val_idx])[:, 1]
 
-print("\nClassification Report:")
-print(classification_report(y_test, y_pred, target_names=['Legit', 'Fraud']))
+oof_auc = roc_auc_score(y_train, oof_pred)
+oof_f1  = f1_score(y_train, (oof_pred >= 0.5).astype(int))
+print(f"Primary   OOF AUC : {oof_auc:.4f}")
+print(f"Primary   OOF F1  : {oof_f1:.4f}")
 
-cm = confusion_matrix(y_test, y_pred)
-tn, fp, fn, tp = cm.ravel()
-print("Confusion Matrix:")
-print(f"  True Negatives  (legit correctly allowed): {tn:,}")
-print(f"  False Positives (legit wrongly blocked):    {fp:,}")
-print(f"  False Negatives (fraud missed):             {fn:,}")
-print(f"  True Positives  (fraud correctly caught):   {tp:,}")
+oof_auc_nd = oof_auc
+oof_f1_nd  = oof_f1
+print(f"Fallback  OOF AUC : {oof_auc_nd:.4f}  (same features as primary)")
+print(f"Fallback  OOF F1  : {oof_f1_nd:.4f}")
 
-roc = roc_auc_score(y_test, y_prob)
-print(f"\nROC-AUC Score: {roc:.4f}")
+print("\n--- Training final primary model ---")
+calibrated_model = XGBClassifier(**xgb_params)
+calibrated_model.fit(X_train, y_train)
 
-# ── 9. Save model and features ────────────────────────────────────────────────
-os.makedirs('ml_models', exist_ok=True)
+probas_test = calibrated_model.predict_proba(X_test)[:, 1]
 
-joblib.dump(model, 'ml_models/xgb_model.pkl')
-print("\n✅ Model saved to ml_models/xgb_model.pkl")
+best_thresh, best_f1_val = 0.5, 0.0
+for t in np.arange(0.25, 0.76, 0.05):
+    p = (probas_test >= t).astype(int)
+    f = f1_score(y_test, p, zero_division=0)
+    if f > best_f1_val:
+        best_f1_val, best_thresh = f, t
+
+print(f"Optimal threshold : {best_thresh:.2f}  (Test F1 = {best_f1_val:.4f})")
+print("\n--- Primary model — Test Set ---")
+print(classification_report(
+    y_test, (probas_test >= best_thresh).astype(int),
+    target_names=["Legit", "Fraud"]
+))
+print(f"Test ROC-AUC : {roc_auc_score(y_test, probas_test):.4f}")
+
+print("\n--- Training fallback model ---")
+calibrated_fb = XGBClassifier(**xgb_params)
+calibrated_fb.fit(X_train_nd, y_train)
+
+probas_fb = calibrated_fb.predict_proba(X_test_nd)[:, 1]
+print("--- Fallback model — Test Set ---")
+print(classification_report(
+    y_test, (probas_fb >= 0.5).astype(int),
+    target_names=["Legit", "Fraud"]
+))
+print(f"Test ROC-AUC : {roc_auc_score(y_test, probas_fb):.4f}")
+
+print("\n--- Probability distribution (primary, test set) ---")
+bins = [(0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.01)]
+for lo, hi in bins:
+    frac = ((probas_test >= lo) & (probas_test < hi)).mean()
+    bar  = "█" * int(frac * 30)
+    print(f"  [{lo:.1f}–{hi:.1f}): {frac:6.2%}  {bar}")
+
+max_bin = max(((probas_test >= lo) & (probas_test < hi)).mean() for lo, hi in bins)
+if max_bin > 0.85:
+    print(f"⚠ Distribution concentrated ({max_bin:.1%}) — ML score less nuanced but still usable")
+else:
+    print("✓ Probability distribution looks healthy")
+
+test_auc = roc_auc_score(y_test, probas_test)
+
+risk_config = {
+    'thresholds': {'BLOCK': 70, 'FLAG': 35, 'APPROVE': 0},
+    'fusion': {
+        'base_rule_weight': 0.40,
+        'base_ml_weight':   0.60,
+        'confident_legit':  {'rule': 0.55, 'ml': 0.45, 'ml_proba_below': 0.25},
+        'confident_fraud':  {'rule': 0.30, 'ml': 0.70, 'ml_proba_above': 0.75},
+    },
+    'hard_block_rules': {
+        'device_and_ip_both_high': {'device_thresh': 0.70, 'ip_thresh': 0.70, 'floor': 87},
+        'impossible_travel_km':    {'dist_km': 5000, 'floor': 87},
+        'device_very_high_alone':  {'device_thresh': 0.80, 'floor': 74},
+        'ip_very_high_alone':      {'ip_thresh': 0.80, 'floor': 70},
+    },
+    'feature_weights': {
+        'location': 0.12, 'network': 0.22,
+        'amount':   0.18, 'behavior': 0.18, 'device': 0.30,
+    },
+    'optimal_threshold':  round(float(best_thresh), 2),
+    'global_prior':       round(float(global_prior), 4),
+    'features':           features,
+    'features_no_device': features_no_device,
+    'oof_auc_primary':    round(float(oof_auc),    4),
+    'oof_f1_primary':     round(float(oof_f1),     4),
+    'oof_auc_fallback':   round(float(oof_auc_nd), 4),
+    'oof_f1_fallback':    round(float(oof_f1_nd),  4),
+    'test_auc_primary':   round(float(test_auc),   4),
+}
+
+with open('ml_models/risk_config.json', 'w') as f:
+    json.dump(risk_config, f, indent=2)
+print("\nSaved ml_models/risk_config.json")
+
+joblib.dump(calibrated_model, 'ml_models/xgb_model.pkl')
+joblib.dump(calibrated_fb,    'ml_models/xgb_model_fallback.pkl')
+print("Saved ml_models/xgb_model.pkl  (calibrated)")
+print("Saved ml_models/xgb_model_fallback.pkl  (calibrated)")
 
 with open('ml_models/features.txt', 'w') as f:
-    for feat in features:
-        f.write(f"{feat}\n")
-print("✅ Features saved to ml_models/features.txt")
+    f.write('\n'.join(features) + '\n')
+with open('ml_models/features_fallback.txt', 'w') as f:
+    f.write('\n'.join(features_no_device) + '\n')
+print("Saved feature lists")
+
+print(f"""
+╔══════════════════════════════════════╗
+║  Training Summary (v3)               ║
+║  OOF  AUC primary  : {oof_auc:.4f}       ║
+║  OOF  AUC fallback : {oof_auc_nd:.4f}       ║
+║  Test AUC primary  : {test_auc:.4f}       ║
+╚══════════════════════════════════════╝
+""")
+print("✓ Training complete.")

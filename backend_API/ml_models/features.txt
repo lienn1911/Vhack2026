@@ -1,8 +1,6 @@
-amount
-insufficient_balance
-balance_exact
-zero_balance_transfer
-large_zero_balance
-balance_drain_ratio
-dest_balance_unchanged
-risk_score
+log_amount
+ip_risk_smooth
+location_risk_smooth
+hour
+is_weekend
+is_night

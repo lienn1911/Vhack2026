@@ -1,0 +1,31 @@
+{
+  "weights": {
+    "device": 60,
+    "network": 20,
+    "location": 10,
+    "amount": 8,
+    "behavior": 2
+  },
+  "thresholds": {
+    "BLOCK": 50,
+    "FLAG": 35,
+    "APPROVE": 0
+  },
+  "features": [
+    "financial_loss_ngn",
+    "ip_risk_smooth",
+    "device_risk_smooth",
+    "location_risk_smooth",
+    "ip_usage_freq",
+    "hour",
+    "is_weekend"
+  ],
+  "features_no_device": [
+    "financial_loss_ngn",
+    "ip_risk_smooth",
+    "location_risk_smooth",
+    "ip_usage_freq",
+    "hour",
+    "is_weekend"
+  ]
+}

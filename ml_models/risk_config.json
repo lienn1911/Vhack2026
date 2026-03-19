@@ -1,0 +1,31 @@
+{
+  "thresholds": {
+    "BLOCK": 80,
+    "FLAG": 20,
+    "APPROVE": 0
+  },
+  "ai_trust_witness": {
+    "reduce_below": 0.3,
+    "add_above": 0.6,
+    "pts_change": 20
+  },
+  "features": [
+    "financial_loss_ngn",
+    "ip_risk_smooth",
+    "device_risk_smooth",
+    "location_risk_smooth",
+    "ip_usage_freq",
+    "hour",
+    "is_weekend"
+  ],
+  "features_no_device": [
+    "financial_loss_ngn",
+    "ip_risk_smooth",
+    "location_risk_smooth",
+    "ip_usage_freq",
+    "hour",
+    "is_weekend"
+  ],
+  "cv_accuracy_primary": 1.0,
+  "cv_accuracy_fallback": 0.8636
+}
